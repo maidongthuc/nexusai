@@ -1,0 +1,552 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>NEXUS AI</title>
+  <link rel="icon" href="logo.svg" type="image/svg+xml" />
+  <script>
+    // Apply saved/system theme before paint to avoid a flash
+    (function () {
+      var t = null;
+      try { t = localStorage.getItem("nexus_ai_theme"); } catch (e) {}
+      if (t !== "light" && t !== "dark") {
+        t = window.matchMedia && matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark";
+      }
+      document.documentElement.dataset.theme = t;
+    })();
+  </script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Orbitron:wght@700;900&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="style.css?v=44" />
+  <script src="auth.js?v=7"></script>
+  <script src="vendor/marked-12.0.2.min.js"></script>
+  <script src="vendor/purify-3.2.6.min.js"></script>
+</head>
+<body>
+  <aside class="sidebar" id="sidebar">
+    <div class="brand">
+      <img src="logo.svg" alt="" class="brand-logo" />
+      <span class="brand-name">NEXUS <span class="accent">AI</span></span>
+      <button class="icon-btn sidebar-hide" id="sidebarHide" type="button" aria-label="Hide sidebar" title="Hide sidebar">
+        <svg viewBox="0 0 24 24" width="18" height="18"><rect x="3" y="4" width="18" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 4v16M15.5 10l-2 2 2 2" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+    <button class="new-chat" id="newChat">
+      <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      New chat
+    </button>
+    <div class="history-label">History</div>
+    <ul class="history" id="history"></ul>
+    <button class="settings-btn" id="settingsBtn" type="button">
+      <svg viewBox="0 0 24 24" width="18" height="18"><path d="M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6Z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1Z" fill="none" stroke="currentColor" stroke-width="1.6"/></svg>
+      <span class="settings-text">
+        <span class="settings-label">Settings</span>
+        <span class="settings-model" id="modelInfo">Not configured</span>
+      </span>
+    </button>
+    <div class="guest-actions" id="guestActions" hidden>
+      <button class="login-btn" id="loginBtn" type="button">
+        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M9 4H6a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3M14 17l5-5-5-5M19 12H9" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        Log in
+      </button>
+      <button class="ghost-btn signup-btn" id="signupBtn" type="button" hidden>Sign up</button>
+    </div>
+    <div class="account" id="accountBox" hidden>
+      <span class="account-avatar" id="accountAvatar" aria-hidden="true"></span>
+      <span class="account-text">
+        <span class="account-name" id="accountName"></span>
+        <span class="account-email" id="accountEmail"></span>
+      </span>
+      <button class="icon-btn" id="passwordBtn" type="button" aria-label="Change password" title="Change password">
+        <svg viewBox="0 0 24 24" width="17" height="17"><circle cx="8" cy="15" r="4" fill="none" stroke="currentColor" stroke-width="2"/><path d="m10.8 12.2 8.7-8.7M17 6l2.5 2.5M14.5 8.5 16.5 10.5" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <button class="icon-btn" id="logoutBtn" type="button" aria-label="Log out" title="Log out">
+        <svg viewBox="0 0 24 24" width="17" height="17"><path d="M15 4h3a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3M10 17l5-5-5-5M15 12H4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      </button>
+    </div>
+    <div class="resizer" id="sidebarResizer" role="separator" aria-orientation="vertical"
+         aria-label="Resize sidebar (drag, or use arrow keys; double-click to reset)" tabindex="0"></div>
+  </aside>
+
+  <dialog class="modal login-modal" id="loginModal" aria-labelledby="loginTitle">
+    <form class="modal-card" id="loginForm" novalidate>
+      <div class="modal-head">
+        <h2 id="loginTitle"><span id="loginTitleText">Log in to</span> NEXUS <span class="accent">AI</span><span id="loginTitleEnd"></span></h2>
+        <button class="icon-btn" id="loginClose" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <label class="field" id="signupNameField" hidden>Your name
+        <input id="signupName" type="text" autocomplete="name" maxlength="80" placeholder="Nguyen Van A" />
+      </label>
+      <label class="field">Email
+        <input id="loginEmail" type="email" autocomplete="username" required placeholder="you@company.com" />
+      </label>
+      <label class="field">Password <small id="signupPwHint" hidden>at least 8 characters</small>
+        <input id="loginPassword" type="password" autocomplete="current-password" required />
+      </label>
+      <label class="field" id="signupRepeatField" hidden>Repeat password
+        <input id="signupRepeat" type="password" autocomplete="new-password" />
+      </label>
+      <div class="status" id="loginStatus" role="status" aria-live="polite"></div>
+      <button class="primary-btn" id="loginSubmit" type="submit">Log in</button>
+      <p class="modal-sub login-note" id="loginSwitch"></p>
+      <p class="modal-sub login-note" id="signupNote" hidden></p>
+    </form>
+  </dialog>
+
+  <dialog class="modal" id="passwordModal" aria-labelledby="pwTitle">
+    <form class="modal-card" id="passwordForm">
+      <div class="modal-head">
+        <h2 id="pwTitle">Change password</h2>
+        <button class="icon-btn" id="pwClose" type="button" aria-label="Close">
+          <svg viewBox="0 0 24 24" width="20" height="20"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+        </button>
+      </div>
+      <p class="modal-sub">After the change, you stay logged in here and every other device is logged out.</p>
+      <label class="field">Current password
+        <input id="pwCurrent" type="password" autocomplete="current-password" required />
+      </label>
+      <label class="field">New password <small>at least 8 characters</small>
+        <input id="pwNew" type="password" autocomplete="new-password" minlength="8" required />
+      </label>
+      <label class="field">Repeat new password
+        <input id="pwRepeat" type="password" autocomplete="new-password" minlength="8" required />
+      </label>
+      <div class="status" id="pwStatus" role="status"></div>
+      <div class="modal-actions">
+        <span class="spacer"></span>
+        <button class="ghost-btn" id="pwCancel" type="button">Cancel</button>
+        <button class="primary-btn" id="pwSave" type="submit">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <main class="main">
+    <header class="topbar">
+      <button class="icon-btn menu-btn" id="menuBtn" aria-label="Show sidebar" title="Show sidebar">
+        <svg viewBox="0 0 24 24" width="22" height="22"><path d="M4 6h16M4 12h16M4 18h16" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+      <div class="topbar-title" id="chatTitle">New chat</div>
+      <button class="icon-btn theme-btn" id="themeBtn" aria-label="Toggle dark/light theme" title="Toggle theme">
+        <svg class="moon" viewBox="0 0 24 24" width="20" height="20"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg>
+        <svg class="sun" viewBox="0 0 24 24" width="20" height="20"><circle cx="12" cy="12" r="4.5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+
+    <section class="chat" id="chat">
+      <div class="welcome" id="welcome">
+        <img src="logo.svg" alt="NEXUS AI logo" class="welcome-logo" />
+        <h1 class="welcome-title">NEXUS <span class="accent">AI</span></h1>
+        <p class="welcome-sub">How can I help you today?</p>
+        <div class="suggestions">
+          <button class="suggestion">Explain quantum computing in simple terms</button>
+          <button class="suggestion">Write a Python function to reverse a linked list</button>
+          <button class="suggestion">Give me 5 ideas for a weekend project</button>
+          <button class="suggestion">Summarize the benefits of FastAPI</button>
+        </div>
+      </div>
+      <div class="messages" id="messages"></div>
+    </section>
+
+    <form class="composer" id="composer">
+      <div class="composer-box" id="composerBox">
+        <div class="slash-menu" id="slashMenu" role="listbox" aria-label="Commands" hidden></div>
+        <div class="attach-row" id="attachRow" hidden></div>
+        <div class="composer-row">
+          <button type="button" class="attach-btn" id="attachBtn" aria-label="Attach images or files" title="Attach images or files (or paste / drop them here)">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path d="M21 11.5 12.6 19.9a5.5 5.5 0 0 1-7.8-7.8l8.5-8.5a3.7 3.7 0 0 1 5.2 5.2l-8.5 8.5a1.8 1.8 0 0 1-2.6-2.6l7.8-7.8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+          </button>
+          <input type="file" id="attachInput" multiple hidden accept="image/png,image/jpeg,image/gif,image/webp,.pdf,.docx,.txt,.md,.markdown,.csv,.json,.html,.htm,.log,.py,.js,.ts,.yaml,.yml,.xml,.sql" />
+          <textarea id="input" rows="1" placeholder="Message NEXUS AI… (type / for commands)" autocomplete="off" aria-controls="slashMenu" aria-autocomplete="list"></textarea>
+          <button type="submit" class="send" id="sendBtn" aria-label="Send">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path d="M5 12h14M13 6l6 6-6 6" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" fill="none"/></svg>
+          </button>
+        </div>
+      </div>
+      <p class="disclaimer">NEXUS AI can make mistakes. Verify important information.</p>
+    </form>
+  </main>
+
+  <dialog class="modal settings-modal" id="settingsModal">
+    <div class="settings-card">
+      <nav class="settings-nav">
+        <div class="settings-nav-title">Settings</div>
+        <button type="button" class="nav-item active" data-tab="model"><svg viewBox="0 0 24 24" width="18" height="18"><rect x="4" y="4" width="16" height="16" rx="3" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 9h6v6H9z" fill="none" stroke="currentColor" stroke-width="2"/><path d="M9 1v3M15 1v3M9 20v3M15 20v3M1 9h3M1 15h3M20 9h3M20 15h3" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>Model</span></button>
+        <button type="button" class="nav-item" data-tab="prompt"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M4 5h16v11H8l-4 4Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M8 9h8M8 12h5" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>System prompt</span></button>
+        <button type="button" class="nav-item" data-tab="skills"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M5 4h10l4 4v12H5Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M9 12l2 2 4-4" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg><span>Skills</span><span class="badge" id="skillsBadge"></span></button>
+        <button type="button" class="nav-item" data-tab="files"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Files</span><span class="badge" id="filesBadge"></span></button>
+        <button type="button" class="nav-item" data-tab="tools"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M14.7 6.3a4 4 0 0 0-5.4 5.4L3 18l3 3 6.3-6.3a4 4 0 0 0 5.4-5.4l-2.5 2.5-2.4-.6-.6-2.4Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/></svg><span>Tools</span><span class="badge" id="toolsBadge"></span></button>
+        <button type="button" class="nav-item" data-tab="databases"><svg viewBox="0 0 24 24" width="18" height="18"><ellipse cx="12" cy="5.5" rx="7.5" ry="2.8" fill="none" stroke="currentColor" stroke-width="2"/><path d="M4.5 5.5v6.5c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V5.5M4.5 12v6.5c0 1.5 3.4 2.8 7.5 2.8s7.5-1.3 7.5-2.8V12" fill="none" stroke="currentColor" stroke-width="2"/></svg><span>Databases</span><span class="badge" id="dbBadge"></span></button>
+        <button type="button" class="nav-item" data-tab="mcp"><svg viewBox="0 0 24 24" width="18" height="18"><path d="M9 3v5M15 3v5M6 8h12v3a6 6 0 0 1-12 0Z" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"/><path d="M12 17v4" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg><span>MCP</span><span class="badge" id="mcpBadge"></span></button>
+      </nav>
+
+      <section class="settings-main">
+        <header class="settings-head">
+          <h2 id="paneTitle">Model</h2>
+          <button type="button" class="icon-btn" id="closeSettings" aria-label="Close">
+            <svg viewBox="0 0 24 24" width="20" height="20"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+          </button>
+        </header>
+
+        <div class="settings-body">
+          <!-- MODEL -->
+          <div class="pane" data-pane="model">
+            <p class="modal-sub">Runs as a LangChain deep agent. Use any OpenAI-compatible model, or a provider prefix such as <code>google_genai:gemini-4-hydrogen</code>, <code>anthropic:…</code> or <code>openai:…</code> (put that provider's key below). Your key is saved only in this browser and sent to the NEXUS AI server with each request; it is never stored on the server.</p>
+            <label class="field">
+              <span>OPENAI_API_KEY <b>*</b></span>
+              <div class="input-row">
+                <input id="sApiKey" type="password" placeholder="sk-..." autocomplete="off" />
+                <button type="button" class="ghost-btn" id="toggleKey">Show</button>
+              </div>
+            </label>
+            <label class="field">
+              <span>OPENAI_BASE_URL</span>
+              <input id="sBaseUrl" type="text" placeholder="https://api.openai.com/v1 (leave empty for default)" autocomplete="off" />
+            </label>
+            <label class="field">
+              <span>Model <b>*</b></span>
+              <div class="input-row">
+                <input id="sModel" list="modelList" placeholder="e.g. gpt-4o-mini or google_genai:gemini-4-hydrogen" autocomplete="off" />
+                <button type="button" class="ghost-btn" id="loadModels">Load models</button>
+              </div>
+              <datalist id="modelList"></datalist>
+            </label>
+            <label class="field">
+              <span>Temperature <small>(optional, 0–2)</small></span>
+              <input id="sTemp" type="number" min="0" max="2" step="0.1" placeholder="Provider default" />
+            </label>
+            <div><button type="button" class="ghost-btn" id="testSettings">Test connection</button></div>
+          </div>
+
+          <!-- SYSTEM PROMPT -->
+          <div class="pane" data-pane="prompt" hidden>
+            <p class="modal-sub">Instructions that define your agent's role, tone and rules. Leave empty to use the default NEXUS AI prompt.</p>
+            <label class="field grow">
+              <span>System prompt</span>
+              <textarea id="sSystem" rows="14" placeholder="You are NEXUS AI, a helpful assistant. Answer in the user's language…"></textarea>
+            </label>
+          </div>
+
+          <!-- SKILLS (/skills/<name>/SKILL.md in the store, per user, for every conversation) -->
+          <div class="pane" data-pane="skills" hidden>
+            <div class="editor" id="skillsListView">
+              <div class="section-head">
+                <p class="modal-sub">Skills are instructions the agent follows for a kind of task (a report format, a checklist, a procedure). The agent sees each skill's name and description in every conversation and reads the instructions when your request matches. You can also ask in the chat: <i>"create a skill for…"</i>.</p>
+                <button type="button" class="primary-btn nowrap" id="skillNew">+ New skill</button>
+              </div>
+              <div class="item-list" id="skillsList"></div>
+            </div>
+
+            <div class="editor" id="skillEditor" hidden>
+              <label class="field">
+                <span>Name <b>*</b> <small>lowercase letters, digits and hyphens (e.g. weekly-report)</small></span>
+                <input id="skName" type="text" autocomplete="off" spellcheck="false" />
+              </label>
+              <label class="field">
+                <span>Description <b>*</b> <small>what it does and WHEN to use it: the agent picks skills by this text</small></span>
+                <textarea id="skDesc" rows="2" placeholder="e.g. Write the weekly report in the company format. Use when the user asks for a weekly report, weekly summary or status update."></textarea>
+              </label>
+              <div class="field grow">
+                <div class="section-head">
+                  <span>Instructions <b>*</b> <small>Markdown</small></span>
+                  <button type="button" class="ghost-btn small" id="skPreviewBtn">Preview</button>
+                </div>
+                <textarea id="skBody" rows="16" spellcheck="false"></textarea>
+                <div class="skill-preview bubble" id="skPreview" hidden></div>
+              </div>
+              <div class="item-sub" id="skFiles"></div>
+              <div class="editor-actions">
+                <button type="button" class="ghost-btn" id="skBack">Back</button>
+                <button type="button" class="primary-btn" id="skSave">Save skill</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- FILES (the user's own files for every conversation: templates, logos, fonts) -->
+          <div class="pane" data-pane="files" hidden>
+            <div class="editor">
+              <p class="modal-sub">Files you keep for <b>every</b> conversation: company templates, logos, images… The agent finds them in <code>/workspace/assets/</code> (read-only). Fonts you add here are installed in the sandbox and used for slides and previews. Changes apply to <b>new</b> conversations.</p>
+
+              <div class="section-head">
+                <span class="section-title">Files <span id="assetsCount"></span></span>
+                <label class="primary-btn nowrap file-pick">+ Upload files<input type="file" id="assetsInput" multiple hidden /></label>
+              </div>
+              <div class="item-list" id="assetsList"></div>
+
+              <div class="section-head">
+                <span class="section-title">Fonts <span id="fontsCount"></span></span>
+                <label class="ghost-btn nowrap file-pick">+ Add fonts<input type="file" id="fontsInput" accept=".ttf,.otf,.ttc" multiple hidden /></label>
+              </div>
+              <div class="item-list" id="fontsList"></div>
+
+            </div>
+          </div>
+
+          <!-- DATABASES (connections + their read-only SQL tools; saved on the server, per user) -->
+          <div class="pane" data-pane="databases" hidden>
+            <!-- list of connections -->
+            <div class="editor" id="dbListView">
+              <div class="section-head">
+                <p class="modal-sub">Connect your databases and the agent can answer questions about their data. Queries are read-only (SELECT only); passwords are encrypted on the server and never shown to the model.</p>
+                <button type="button" class="primary-btn nowrap" id="dbAdd">+ Add database</button>
+              </div>
+              <div class="item-list" id="dbList"></div>
+            </div>
+
+            <!-- connection form (like "New database") -->
+            <div class="editor" id="dbFormView" hidden>
+              <div class="section-title" id="dbFormTitle">New database</div>
+              <div class="db-form">
+                <div class="seg" id="dbKind" role="tablist">
+                  <button type="button" data-kind="postgres">PostgreSQL</button>
+                  <button type="button" data-kind="mysql">MySQL</button>
+                  <button type="button" data-kind="mssql">SQL Server</button>
+                </div>
+                <div class="db-grid">
+                  <label class="field span-3"><span>Host</span><input id="dbHost" type="text" placeholder="192.168.1.10" autocomplete="off" spellcheck="false" /></label>
+                  <label class="field"><span>Port</span><input id="dbPort" type="number" min="1" max="65535" /></label>
+                  <label class="field span-4"><span>Database</span><input id="dbDatabase" type="text" autocomplete="off" spellcheck="false" /></label>
+                  <label class="field span-2"><span>Username</span><input id="dbUser" type="text" autocomplete="off" spellcheck="false" /></label>
+                  <label class="field span-2"><span>Password</span>
+                    <div class="pw-wrap">
+                      <input id="dbPassword" type="password" autocomplete="new-password" />
+                      <button type="button" class="pw-eye" id="dbEye" title="Show password" aria-label="Show password">
+                        <svg viewBox="0 0 24 24" width="18" height="18"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="none" stroke="currentColor" stroke-width="2"/></svg>
+                      </button>
+                    </div>
+                  </label>
+                </div>
+                <details class="more-options" id="dbMore">
+                  <summary>More options</summary>
+                  <div class="db-grid">
+                    <label class="field span-2"><span>Name <small>what the agent calls it</small></span><input id="dbName" type="text" placeholder="from the database name" autocomplete="off" spellcheck="false" /></label>
+                    <label class="field span-2"><span>Query timeout <small>seconds</small></span><input id="dbTimeout" type="number" min="5" max="300" value="30" /></label>
+                    <label class="field span-4"><span>Description <small>what is in this database (helps the agent)</small></span><textarea id="dbDesc" rows="2" placeholder="e.g. CNC knife management: knives, machines, tool changes, maintenance"></textarea></label>
+                  </div>
+                </details>
+                <div class="db-actions">
+                  <button type="button" class="primary-btn" id="dbConnect">Connect</button>
+                  <span class="db-status" id="dbStatus"></span>
+                </div>
+              </div>
+              <div class="editor-actions"><button type="button" class="ghost-btn" id="dbFormBack">Back</button></div>
+            </div>
+
+            <!-- one database: schema coverage, generate tools, saved tools -->
+            <div class="editor" id="dbToolsView" hidden>
+              <div class="section-head">
+                <div>
+                  <div class="item-title"><span id="dbtTitle"></span><span class="tag" id="dbtKind"></span></div>
+                  <div class="item-sub" id="dbtSub"></div>
+                </div>
+                <div class="row-actions">
+                  <button type="button" class="ghost-btn small" id="dbtRefresh" title="Read the tables again">↻ Refresh schema</button>
+                  <button type="button" class="ghost-btn small" id="dbtBack">← Databases</button>
+                </div>
+              </div>
+
+              <div class="coverage" id="dbtCoverage"></div>
+
+              <div class="gen-box">
+                <div class="section-head">
+                  <span class="section-title">Generate tools</span>
+                </div>
+                <textarea id="dbtHint" rows="2" placeholder="Optional: what you need, e.g. &quot;knife life by machine, tool changes per shift&quot;"></textarea>
+                <div class="db-actions">
+                  <button type="button" class="primary-btn" id="dbtGenerate">✨ Generate tools</button>
+                  <button type="button" class="ghost-btn small" id="dbtCancel" hidden>Cancel</button>
+                  <span class="db-status" id="dbtGenStatus"></span>
+                </div>
+                <div id="dbtProposals" class="item-list" hidden></div>
+                <div class="db-actions" id="dbtProposalActions" hidden>
+                  <button type="button" class="primary-btn" id="dbtSaveSelected">Save selected</button>
+                  <button type="button" class="ghost-btn small" id="dbtSelectAll">Select all working</button>
+                </div>
+              </div>
+
+              <div class="section-head">
+                <span class="section-title">Saved tools <span id="dbtCount"></span></span>
+                <button type="button" class="ghost-btn small" id="dbtNew">+ New SQL tool</button>
+              </div>
+              <div class="item-list" id="dbtList"></div>
+            </div>
+
+            <!-- SQL tool editor -->
+            <div class="editor" id="dbToolEditor" hidden>
+              <label class="field"><span>Name <b>*</b> <small>lowercase letters, digits, _</small></span><input id="dteName" type="text" autocomplete="off" spellcheck="false" /></label>
+              <label class="field"><span>Description <b>*</b> <small>what it returns and when the model should use it</small></span><textarea id="dteDesc" rows="2"></textarea></label>
+              <label class="field"><span>SQL <b>*</b> <small>one SELECT; parameters as %(name)s; optional filter: (%(x)s IS NULL OR col = %(x)s)</small></span><textarea id="dteSql" rows="9" spellcheck="false"></textarea></label>
+              <div class="field">
+                <div class="section-head"><span>Parameters</span><button type="button" class="ghost-btn small" id="dteAddParam">+ Add parameter</button></div>
+                <div class="params" id="dteParams"></div>
+              </div>
+              <label class="p-req-label"><span class="switch"><input type="checkbox" id="dteEnabled" checked /><span></span></span> Enabled</label>
+              <div class="field">
+                <div class="section-head"><span>Test <small>arguments as JSON</small></span><button type="button" class="ghost-btn small" id="dteRun">▶ Run test</button></div>
+                <textarea id="dteArgs" rows="2" spellcheck="false">{}</textarea>
+                <pre class="tool-output" id="dteOutput" hidden></pre>
+              </div>
+              <div class="editor-actions">
+                <button type="button" class="ghost-btn" id="dteBack">Back</button>
+                <button type="button" class="primary-btn" id="dteSave">Save tool</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- MCP SERVERS (external tools, saved on the server per user) -->
+          <div class="pane" data-pane="mcp" hidden>
+            <div class="editor" id="mcpListView">
+              <div class="section-head">
+                <p class="modal-sub">Connect external MCP servers (Model Context Protocol) and the agent can use their tools in every chat. Tokens and keys are encrypted on the server and never shown again.</p>
+                <button type="button" class="primary-btn nowrap" id="mcpAdd">+ Add server</button>
+              </div>
+              <div class="item-list" id="mcpList"></div>
+            </div>
+
+            <div class="editor" id="mcpFormView" hidden>
+              <div class="section-title" id="mcpFormTitle">New MCP server</div>
+              <details class="more-options" id="mcpJsonBox">
+                <summary>Paste JSON config <small class="field-hint">{"mcpServers": {...}} from a server's README</small></summary>
+                <textarea id="mcpJson" rows="6" spellcheck="false" placeholder='{"mcpServers": {"playwright": {"command": "npx", "args": ["@playwright/mcp@latest"]}}}'></textarea>
+                <div class="db-actions"><button type="button" class="ghost-btn small" id="mcpJsonImport">Fill the form</button><span class="db-status" id="mcpJsonStatus"></span></div>
+              </details>
+              <div class="db-form">
+                <div class="seg" id="mcpTransport" role="tablist">
+                  <button type="button" data-t="http">Streamable HTTP</button>
+                  <button type="button" data-t="sse">SSE</button>
+                  <button type="button" data-t="stdio">stdio (local command)</button>
+                </div>
+                <div class="db-grid">
+                  <label class="field span-2"><span>Name <b>*</b> <small>tools become name_tool</small></span><input id="mcpName" type="text" placeholder="e.g. github" autocomplete="off" spellcheck="false" /></label>
+                  <div class="span-2"></div>
+                  <label class="field span-4" data-for="url"><span>URL <b>*</b></span><input id="mcpUrl" type="text" placeholder="https://example.com/mcp" autocomplete="off" spellcheck="false" /></label>
+                  <label class="field span-2" data-for="stdio"><span>Command <b>*</b></span><input id="mcpCommand" type="text" placeholder="npx" autocomplete="off" spellcheck="false" /></label>
+                  <label class="field span-2" data-for="stdio"><span>Arguments <small>one per line</small></span><textarea id="mcpArgs" rows="2" spellcheck="false" placeholder="-y&#10;@modelcontextprotocol/server-everything"></textarea></label>
+                </div>
+                <div class="field">
+                  <div class="section-head"><span id="mcpKvTitle">Headers <small>e.g. Authorization: Bearer …</small></span><button type="button" class="ghost-btn small" id="mcpAddKv">+ Add</button></div>
+                  <div class="params" id="mcpKv"></div>
+                </div>
+                <label class="field"><span>Description <small>what this server is for (helps the agent)</small></span><textarea id="mcpDesc" rows="2"></textarea></label>
+                <p class="field-hint" id="mcpStdioNote" hidden>stdio servers run a command on the NEXUS server. They are turned off unless <code>NEXUS_MCP_STDIO=1</code> is set in <code>.env</code>.</p>
+                <div class="db-actions">
+                  <button type="button" class="primary-btn" id="mcpConnect">Connect</button>
+                  <button type="button" class="ghost-btn small" id="mcpTest">Test</button>
+                  <span class="db-status" id="mcpStatus"></span>
+                </div>
+              </div>
+              <div class="editor-actions"><button type="button" class="ghost-btn" id="mcpFormBack">Back</button></div>
+            </div>
+
+            <div class="editor" id="mcpToolsView" hidden>
+              <div class="section-head">
+                <div>
+                  <div class="item-title"><span id="mcptTitle"></span><span class="tag" id="mcptKind"></span></div>
+                  <div class="item-sub" id="mcptSub"></div>
+                </div>
+                <div class="row-actions">
+                  <button type="button" class="ghost-btn small" id="mcptRefresh" title="Read the tool list again">↻ Refresh tools</button>
+                  <button type="button" class="ghost-btn small" id="mcptBack">← Servers</button>
+                </div>
+              </div>
+              <div class="section-head">
+                <span class="section-title">Tools <span id="mcptCount"></span></span>
+                <div class="row-actions">
+                  <button type="button" class="ghost-btn small" id="mcptAll">Enable all</button>
+                  <button type="button" class="ghost-btn small" id="mcptNone">Disable all</button>
+                </div>
+              </div>
+              <div class="item-list" id="mcptList"></div>
+            </div>
+          </div>
+
+          <!-- TOOLS (saved on the server, per user, for every conversation) -->
+          <div class="pane" data-pane="tools" hidden>
+            <div id="toolsListView" class="editor">
+              <div class="section-head">
+                <p class="modal-sub">Your own tools, available in all your conversations. The code runs in the sandbox (Python 3.12, no internet). You can also ask the agent: <i>"create a tool that…"</i>.</p>
+                <button type="button" class="primary-btn" id="toolNew">+ New tool</button>
+              </div>
+              <div class="item-list" id="toolsList"></div>
+            </div>
+
+            <div class="editor" id="toolEditor" hidden>
+              <label class="field">
+                <span>Name <b>*</b> <small>lowercase letters, digits, _ (e.g. compound_interest)</small></span>
+                <input id="tName" type="text" autocomplete="off" spellcheck="false" />
+              </label>
+              <label class="field">
+                <span>Description <b>*</b> <small>what it does and when the model should use it</small></span>
+                <textarea id="tDesc" rows="2"></textarea>
+              </label>
+              <div class="field">
+                <div class="section-head">
+                  <span>Parameters</span>
+                  <button type="button" class="ghost-btn small" id="tAddParam">+ Add parameter</button>
+                </div>
+                <div class="params" id="tParams"></div>
+              </div>
+              <label class="field grow">
+                <span>Code (main.py) <b>*</b> <small>arguments arrive as JSON on stdin; print the result</small></span>
+                <textarea id="tCode" rows="12" spellcheck="false"></textarea>
+              </label>
+              <label class="p-req-label"><span class="switch"><input type="checkbox" id="tEnabled" checked /><span></span></span> Enabled</label>
+              <div class="field">
+                <div class="section-head">
+                  <span>Test <small>arguments as JSON</small></span>
+                  <button type="button" class="ghost-btn small" id="tRun">▶ Run test</button>
+                </div>
+                <textarea id="tArgs" rows="2" spellcheck="false">{}</textarea>
+                <pre class="tool-output" id="tOutput" hidden></pre>
+              </div>
+              <div class="editor-actions">
+                <button type="button" class="ghost-btn" id="tCancel">Back</button>
+                <button type="button" class="primary-btn" id="tSave">Save tool</button>
+              </div>
+            </div>
+          </div>
+
+        </div>
+
+        <footer class="settings-foot">
+          <div class="status" id="settingsStatus"></div>
+          <span class="spacer"></span>
+          <button type="button" class="ghost-btn" id="cancelSettings">Cancel</button>
+          <button type="button" class="primary-btn" id="saveSettings">Save</button>
+        </footer>
+      </section>
+    </div>
+  </dialog>
+
+  <script src="settings.js?v=33"></script>
+
+  <!-- File viewer: a column next to the chat (opened by "View" on a file card) -->
+  <aside class="file-panel" id="filePanel" hidden aria-labelledby="filePanelName">
+    <div class="resizer" id="filePanelResizer" role="separator" aria-orientation="vertical"
+         aria-label="Resize file viewer (drag, or use arrow keys; double-click to reset)" tabindex="0"></div>
+    <header class="files-head">
+      <span class="fp-icon" id="filePanelIcon" aria-hidden="true">📄</span>
+      <span class="fp-title">
+        <strong class="fp-name" id="filePanelName"></strong>
+        <span class="fp-sub mono" id="filePanelSub"></span>
+      </span>
+      <span class="spacer"></span>
+      <a class="ghost-btn small" id="filePanelDownload" href="#">⬇ Download</a>
+      <button type="button" class="icon-btn" id="filePanelClose" aria-label="Close" title="Close (Esc)">
+        <svg viewBox="0 0 24 24" width="20" height="20"><path d="M6 6l12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+      </button>
+    </header>
+    <div class="fp-body" id="filePanelBody"></div>
+  </aside>
+
+  <div class="lightbox" id="lightbox" hidden><img alt="" /></div>
+  <script src="skills.js?v=1"></script>
+  <script src="files.js?v=2"></script>
+  <script src="tools.js?v=1"></script>
+  <script src="databases.js?v=3"></script>
+  <script src="mcp.js?v=4"></script>
+  <script src="app.js?v=41"></script>
+</body>
+</html>

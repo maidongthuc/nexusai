@@ -1,0 +1,25 @@
+# Python-generated files
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+
+# Virtual environments
+.venv
+.backup/
+
+# SQLite database
+*.db
+*.db-journal
+
+# Secrets (API keys, database password)
+.env
+nexus.key
+mcp_work/
+.playwright-mcp/
+anthropic-skills/
+ppt-master/
+preview_cache/
+user_files/
