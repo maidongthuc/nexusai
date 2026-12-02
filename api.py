@@ -41,6 +41,10 @@ from agent import (  # noqa: E402
     SANDBOX_IMAGE,
     ensure_sandbox_image,
     PPT_COMMANDS,
+    BROWSE_COMMANDS,
+    BROWSE_RECURSION_LIMIT,
+    browser_janitor,
+    close_browsers,
     PPT_RECURSION_LIMIT,
     close_mcp_sessions,
     close_memory,
@@ -48,6 +52,10 @@ from agent import (  # noqa: E402
     create_agent,
     delete_user_tool,
     forget,
+    interrupt_sandbox,
+    list_sandboxes,
+    remove_sandbox_containers,
+    stop_sandbox_containers,
     get_user_tool,
     list_commands,
     list_user_tools,
@@ -73,6 +81,7 @@ from agent import (  # noqa: E402
     test_user_tool,
 )
 import databases as dbs  # noqa: E402
+import rag  # noqa: E402
 
 # ---------------------------------------------------------------- config
 ROOT = Path(__file__).resolve().parent
@@ -315,11 +324,70 @@ def get_current_user(user: dict | None = Depends(get_optional_user)) -> dict:
 @asynccontextmanager
 async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     init_db()
+    rag.init()  # Settings > Documents
     await open_memory(POSTGRES_URL)  # agent.py
+    indexer = asyncio.create_task(rag.indexer())  # embeds uploaded documents in the background
+    cleaner = asyncio.create_task(sandbox_cleaner())
+    janitor = asyncio.create_task(browser_janitor())  # idle cloud browsers (/browse) are closed
     yield
+    cleaner.cancel()
+    janitor.cancel()
+    indexer.cancel()
+    await close_browsers()  # Browserbase bills open browsers
     await close_memory()
     await close_mcp_sessions()  # MCP servers (stdio processes end)
-    await stop_sandboxes()  # Docker containers keep their files and restart on next use
+    await stop_sandboxes(set(_conversation_activity()))  # containers keep their files, restart on next use
+
+
+# ---------- idle sandboxes (one Docker container per conversation) ----------
+# Stopped after SANDBOX_STOP_AFTER without activity (frees memory; files kept, restarts on the next
+# message), removed after SANDBOX_REMOVE_AFTER (frees disk and old image versions; the conversation,
+# its attachments and its output files are kept in the database / checkpoint, so it goes on in a new
+# sandbox). Only this install's sandboxes are touched: other NEXUS copies use the same names.
+SANDBOX_STOP_AFTER = int(os.getenv("NEXUS_SANDBOX_STOP_AFTER", str(30 * 60)))           # seconds
+SANDBOX_REMOVE_AFTER = int(os.getenv("NEXUS_SANDBOX_REMOVE_AFTER", str(3 * 24 * 3600)))  # seconds; 0 = never
+SANDBOX_CLEAN_EVERY = int(os.getenv("NEXUS_SANDBOX_CLEAN_EVERY", "600"))                # seconds
+
+
+def _conversation_activity() -> dict[str, int]:
+    """conversation id -> its last activity (unix time)."""
+    with db() as conn:
+        return {r["id"]: r["updated_at"] for r in conn.execute("SELECT id, updated_at FROM conversations")}
+
+
+def clean_sandboxes(now: float | None = None) -> dict[str, list[str]]:
+    """One pass: {"stopped", "removed", "unknown"} container names (unknown = not this install's)."""
+    now = now or time.time()
+    activity = _conversation_activity()
+    stop, remove, unknown = [], [], []
+    for box in list_sandboxes():
+        tid = box["thread_id"]
+        if tid in _running or tid.startswith("tooltest-"):  # answering now / a tool test
+            continue
+        if tid not in activity:
+            # this install's label but no conversation any more (deleted): remove; else not ours
+            (remove if box["mine"] else unknown).append(box["name"])
+            continue
+        idle = now - activity[tid]
+        if SANDBOX_REMOVE_AFTER and idle > SANDBOX_REMOVE_AFTER:
+            remove.append(box["name"])
+        elif box["running"] and idle > SANDBOX_STOP_AFTER:
+            stop.append(box["name"])
+    stop_sandbox_containers(stop)
+    remove_sandbox_containers(remove)
+    return {"stopped": stop, "removed": remove, "unknown": unknown}
+
+
+async def sandbox_cleaner() -> None:
+    await asyncio.sleep(60)  # let the server start first
+    while True:
+        try:
+            done = await asyncio.to_thread(clean_sandboxes)
+            if done["stopped"] or done["removed"]:
+                print(f"[sandbox cleaner] stopped {len(done['stopped'])}, removed {len(done['removed'])} idle sandbox(es)")
+        except Exception as err:  # noqa: BLE001 - never stop the loop
+            print(f"[sandbox cleaner] {err}")
+        await asyncio.sleep(SANDBOX_CLEAN_EVERY)
 
 
 app = FastAPI(title="NEXUS AI", lifespan=lifespan, docs_url="/api/docs", openapi_url="/api/openapi.json")
@@ -601,6 +669,9 @@ async def chat(body: ChatIn, user: dict = Depends(get_current_user)) -> Streamin
     # (the latest one wins: "/ppt ..." then "/ppt_finepro ..." rebuilds the deck in the template)
     ppt = next((c for m in reversed(history) if m["role"] == "user"
                 and (c := command_name(m["content"])) in PPT_COMMANDS), None)
+    # a conversation that used /browse keeps its cloud browser tools
+    browse = any(m["role"] == "user" and command_name(m["content"]) in BROWSE_COMMANDS for m in history)
+    documents = await asyncio.to_thread(rag.ready_documents, user["id"])  # Settings > Documents
     try:
         deep_agent = create_agent(
             model=cfg.model,
@@ -617,6 +688,8 @@ async def chat(body: ChatIn, user: dict = Depends(get_current_user)) -> Streamin
             mcp_servers=mcp_servers,
             ppt=ppt,
             user_id=user["id"],
+            browse=browse,
+            documents=documents,
         )
     except Exception as err:  # noqa: BLE001 - e.g. unknown provider / missing package
         with db() as conn:
@@ -663,16 +736,60 @@ async def chat(body: ChatIn, user: dict = Depends(get_current_user)) -> Streamin
                 if is_new:
                     conn.execute("DELETE FROM conversations WHERE id = ?", (conv_id,))
 
-    async def stream() -> AsyncIterator[str]:
-        yield _sse({"type": "conversation", "id": conv_id, "title": title, "new": is_new})
-        reply = ""
-        files: list[dict] = []  # [{"path", "size"}] created / changed this turn
+    async def run_agent(queue: asyncio.Queue) -> None:
+        """The agent's run, in its own task so that Stop can cancel it at any point (even in a tool)."""
         try:
             async for event in stream_reply(  # agent.py
                 deep_agent, history, thread_id=conv_id, user_id=user["id"],
                 uploads=[(path, data) for _, path, data in uploads],
-                **({"recursion_limit": PPT_RECURSION_LIMIT} if ppt else {}),
+                **({"recursion_limit": PPT_RECURSION_LIMIT} if ppt
+                   else {"recursion_limit": BROWSE_RECURSION_LIMIT} if browse else {}),
             ):
+                await queue.put(("event", event))
+            await queue.put(("end", None))
+        except Exception as err:  # noqa: BLE001 - handed to stream() below
+            await queue.put(("error", err))
+
+    async def agent_events() -> AsyncIterator[dict]:
+        """stream_reply's events until the end, an error or the Stop button ({"type": "stopped"})."""
+        stop = _running[conv_id] = asyncio.Event()
+        queue: asyncio.Queue = asyncio.Queue()
+        runner = asyncio.create_task(run_agent(queue))
+        stopped = asyncio.create_task(stop.wait())
+        try:
+            while True:
+                item = asyncio.create_task(queue.get())
+                await asyncio.wait({item, stopped}, return_when=asyncio.FIRST_COMPLETED)
+                if not item.done():  # Stop pressed
+                    item.cancel()
+                    yield {"type": "stopped"}
+                    return
+                kind, value = item.result()
+                if kind == "end":
+                    return
+                if kind == "error":
+                    raise value
+                yield value
+        finally:
+            if _running.get(conv_id) is stop:
+                del _running[conv_id]
+            stopped.cancel()
+            if not runner.done():
+                runner.cancel()
+                await asyncio.gather(runner, return_exceptions=True)
+                await interrupt_sandbox(conv_id)  # commands the cancelled tool left running
+
+    async def stream() -> AsyncIterator[str]:
+        yield _sse({"type": "conversation", "id": conv_id, "title": title, "new": is_new})
+        reply = ""
+        files: list[dict] = []  # [{"path", "size"}] created / changed this turn
+        events = agent_events()
+        try:
+            async for event in events:
+                if event["type"] == "stopped":  # the last event (agent_events ends after it)
+                    reply += ("\n\n" if reply else "") + STOPPED_NOTE
+                    yield _sse({"type": "stopped", "text": STOPPED_NOTE})
+                    continue
                 if event["type"] == "delta":
                     reply += event["text"]
                 elif event["type"] == "files":
@@ -691,10 +808,27 @@ async def chat(body: ChatIn, user: dict = Depends(get_current_user)) -> Streamin
             if reply and uploads:  # the agent has them now (sandbox + checkpoint)
                 with db() as conn:
                     conn.executemany("DELETE FROM uploads WHERE id = ?", [(i,) for i, _, _ in uploads])
+            await events.aclose()  # browser gone: cancel the agent's run too (no-op when it ended)
             if not reply and is_new:  # the empty new conversation was removed: drop its agent memory too
                 await forget(conv_id)
 
     return StreamingResponse(stream(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
+
+# Stop button: conversation id -> the stop signal of its reply being written right now.
+_running: dict[str, asyncio.Event] = {}
+STOPPED_NOTE = "_⏹ Stopped._"
+
+
+@app.post("/api/conversations/{conversation_id}/stop")
+async def stop_reply(conversation_id: str, user: dict = Depends(get_current_user)) -> dict:
+    """Stop the agent's current reply in this conversation; what it wrote so far is kept."""
+    with db() as conn:
+        _own_conversation(conn, conversation_id, user["id"])
+    stop = _running.get(conversation_id)
+    if stop:
+        stop.set()
+    return {"stopped": stop is not None}
 
 
 # ---------- databases (Settings > Databases) ----------
@@ -1139,6 +1273,61 @@ def files_delete(kind: str, name: str, user: dict = Depends(get_current_user)) -
         raise HTTPException(404, "File not found.")
     target.unlink()
     return {"ok": True}
+
+
+# ---------------------------------------------------------------- documents (Settings > Documents, RAG)
+class DocSearchIn(BaseModel):
+    query: str = Field(min_length=1, max_length=2000)
+    k: int = Field(default=6, ge=1, le=20)
+
+
+@app.get("/api/documents")
+async def documents_list(user: dict = Depends(get_current_user)) -> dict:
+    docs = await asyncio.to_thread(rag.list_documents, user["id"])
+    return {"documents": docs, "model": rag.EMBED_MODEL, "base_url": rag.EMBED_BASE_URL,
+            "extensions": sorted(rag.EXTENSIONS)}
+
+
+@app.get("/api/documents/status")
+async def documents_status(_: dict = Depends(get_current_user)) -> dict:
+    """Is the embedding server reachable?"""
+    return await asyncio.to_thread(rag.check_embeddings)
+
+
+@app.post("/api/documents")
+async def documents_upload(file: UploadFile = File(...), user: dict = Depends(get_current_user)) -> dict:
+    data = await file.read(rag.MAX_FILE_BYTES + 1)
+    try:
+        doc = await asyncio.to_thread(rag.add_document, user["id"], file.filename or "", data)
+    except ValueError as err:
+        raise HTTPException(400, str(err))
+    rag.wake_indexer()
+    return doc
+
+
+@app.post("/api/documents/{doc_id}/reindex")
+def documents_reindex(doc_id: str, user: dict = Depends(get_current_user)) -> dict:
+    if not rag.reindex_document(user["id"], doc_id):
+        raise HTTPException(404, "Document not found.")
+    rag.wake_indexer()
+    return {"ok": True}
+
+
+@app.delete("/api/documents/{doc_id}")
+def documents_delete(doc_id: str, user: dict = Depends(get_current_user)) -> dict:
+    if not rag.delete_document(user["id"], doc_id):
+        raise HTTPException(404, "Document not found.")
+    return {"ok": True}
+
+
+@app.post("/api/documents/search")
+async def documents_search(body: DocSearchIn, user: dict = Depends(get_current_user)) -> dict:
+    """Try the search from Settings (what the agent would get)."""
+    try:
+        hits = await asyncio.to_thread(rag.search, user["id"], body.query, body.k)
+    except Exception as err:  # noqa: BLE001 - e.g. the embedding server is down
+        raise HTTPException(400, f"Search failed: {err}")
+    return {"results": hits}
 
 
 # ---------------------------------------------------------------- MCP servers (Settings > MCP)

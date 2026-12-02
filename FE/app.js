@@ -733,6 +733,7 @@ async function send(text) {
         const data = JSON.parse(line.slice(6));
         if (data.type === "conversation") {
           convId = data.id;
+          running.convId = data.id;
           isNew = data.new;
           if (data.new) {
             chats.unshift({ id: data.id, title: data.title });
@@ -755,6 +756,11 @@ async function send(text) {
         } else if (data.type === "delta") {
           reply += data.text;
           bubble.innerHTML = renderMarkdown(reply);
+          scrollToBottom();
+        } else if (data.type === "stopped") { // Stop button: the server kept what was written so far
+          reply += (reply ? "\n\n" : "") + data.text;
+          bubble.innerHTML = renderMarkdown(reply);
+          bubble.classList.add("stopped");
           scrollToBottom();
         } else if (data.type === "error") {
           throw new Error(data.message);
@@ -793,10 +799,41 @@ function finishTurn(convId, history, content, reply, files = []) {
   renderHistory();
 }
 
+// While the agent answers, the send button is a Stop button (Esc too).
+const running = { convId: null, stopping: false };
 function setBusy(v) {
   busy = v;
-  els.sendBtn.disabled = v;
+  running.stopping = false;
+  if (!v) running.convId = null;
+  els.sendBtn.disabled = false;
+  els.sendBtn.classList.toggle("stop", v);
+  els.sendBtn.type = v ? "button" : "submit";
+  els.sendBtn.setAttribute("aria-label", v ? "Stop" : "Send");
+  els.sendBtn.title = v ? "Stop (Esc)" : "Send";
 }
+async function stopReply() {
+  if (!busy || running.stopping || !running.convId) return;
+  running.stopping = true;
+  els.sendBtn.disabled = true; // until the server confirms (the stream then ends)
+  try {
+    const res = await fetch(`${API_BASE}/api/conversations/${encodeURIComponent(running.convId)}/stop`, { method: "POST" });
+    if (!res.ok) throw new Error(`Error ${res.status}`);
+  } catch {
+    running.stopping = false;
+    els.sendBtn.disabled = false;
+  }
+}
+els.sendBtn.addEventListener("click", (e) => {
+  if (!busy) return; // a normal submit
+  e.preventDefault();
+  stopReply();
+});
+document.addEventListener("keydown", (e) => {
+  if (e.key !== "Escape" || !busy || slash.open || !$("lightbox").hidden || !$("filePanel").hidden) return;
+  if (document.querySelector("dialog[open], .modal.open")) return; // a dialog uses Esc itself
+  e.preventDefault();
+  stopReply();
+});
 
 function autoResize() {
   els.input.style.height = "auto";
@@ -822,6 +859,7 @@ function slashIcon(name) {
   if (name === "/generate_image") return "✦";
   if (name.startsWith("/ppt")) return "▭";
   if (name === "/pdf") return "¶";
+  if (name === "/browse") return "◎";
   return "/";
 }
 function renderSlashMenu() {

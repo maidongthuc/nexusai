@@ -2,8 +2,8 @@
 (function () {
   const API_BASE = "";
   const SETTINGS_KEY = window.NexusAuth.key("nexus_ai_settings"); // per user (API keys!)
-  const TITLES = { model: "Model", prompt: "System prompt", skills: "Skills", files: "Files", tools: "Tools", databases: "Databases", mcp: "MCP servers" };
-  const SERVER_TABS = ["skills", "files", "tools", "databases", "mcp"]; // saved on the server by their own buttons
+  const TITLES = { model: "Model", prompt: "System prompt", skills: "Skills", files: "Files", documents: "Documents", tools: "Tools", databases: "Databases", mcp: "MCP servers" };
+  const SERVER_TABS = ["skills", "files", "documents", "tools", "databases", "mcp"]; // saved on the server by their own buttons
 
   const $ = (id) => document.getElementById(id);
   const clone = (o) => JSON.parse(JSON.stringify(o));
